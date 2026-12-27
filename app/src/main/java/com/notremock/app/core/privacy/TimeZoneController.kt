@@ -65,6 +65,22 @@ object TimeZoneController {
         }
     }
 
+    fun restoreOriginalTimeZone(originalTimeZoneId: String, preferredMode: TimeZoneMode): Boolean {
+        if (originalTimeZoneId.isBlank()) return false
+        if (isSystemTimeZoneMatching(originalTimeZoneId)) return true
+        if (checkShizukuStatus() == ShizukuStatus.READY) {
+            if (applyViaShizuku(originalTimeZoneId) is TimeZoneApplyResult.Applied) return true
+        }
+        if (preferredMode == TimeZoneMode.ROOT) {
+            val safeTz = originalTimeZoneId.replace(Regex("[^A-Za-z0-9_/+\\-]"), "")
+            return runCatching {
+                val cmd = "setprop persist.sys.timezone $safeTz && service call alarm 3 s16 $safeTz && settings put global auto_time_zone 1"
+                ProcessBuilder("su", "-c", cmd).start().waitFor() == 0
+            }.getOrDefault(false)
+        }
+        return false
+    }
+
     private fun applyViaShizuku(timeZoneId: String): TimeZoneApplyResult {
         if (checkShizukuStatus() != ShizukuStatus.READY) {
             return TimeZoneApplyResult.RequiresManual(timeZoneId)

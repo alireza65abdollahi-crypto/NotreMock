@@ -48,7 +48,7 @@
 
     <!-- City Search & Favorites -->
     <string name="search_cities_hint">جستجوی شهر، مرکز استان، کشور (فارسی یا انگلیسی)…</string>
-    <string name="favorites_recent">منتخب‌ها و اخیر</string>
+    <string name="favorites_recent">منتخب‌ها و اخیر (۴ مورد اول در ویجت)</string>
     <string name="all_cities_count">پایتخت‌ها و مراکز استان‌های دنیا (%d)</string>
     <string name="capital_badge">پایتخت</string>
     <string name="no_cities_found">شهری با این مشخصات پیدا نشد</string>

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.notremock.app.MainActivity
@@ -39,38 +40,83 @@ class NotreMockWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_WIDGET_TOGGLE) {
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val current = MockState.state.value
-                    if (current.isRunning) {
-                        MockForegroundService.stop(context)
-                    } else {
-                        val canStart = MockLocationEngine.hasLocationPermission(context) &&
-                            OemGuideHelper.isDeviceLocationEnabled(context) &&
-                            MockLocationEngine.isMockAppSelected(context)
-                        if (canStart) {
-                            val settings = PreferencesRepository(context).getCurrentSettings()
-                            MockForegroundService.start(context, settings.selectedCityId)
+        when (intent.action) {
+            ACTION_WIDGET_TOGGLE -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val current = MockState.state.value
+                        if (current.isRunning) {
+                            MockForegroundService.stop(context)
                         } else {
-                            context.startActivity(
-                                Intent(context, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                            )
+                            startCityFromWidget(context, cityId = null)
                         }
+                        refreshAllSync(context)
+                    } finally {
+                        pendingResult.finish()
                     }
-                    refreshAllSync(context)
-                } finally {
-                    pendingResult.finish()
+                }
+            }
+
+            ACTION_WIDGET_SELECT_CITY -> {
+                val cityId = intent.getLongExtra(EXTRA_CITY_ID, -1L)
+                if (cityId <= 0L) return
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        startCityFromWidget(context, cityId = cityId)
+                        refreshAllSync(context)
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
         }
     }
 
+    private suspend fun startCityFromWidget(context: Context, cityId: Long?) {
+        val repo = PreferencesRepository(context)
+        val db = CityDatabaseHelper(context)
+        val settings = repo.getCurrentSettings()
+        val targetId = cityId ?: settings.selectedCityId
+        val city = db.getCityById(targetId)
+
+        if (city != null) {
+            repo.selectCity(city)
+        }
+
+        val canStart = MockLocationEngine.hasLocationPermission(context) &&
+            OemGuideHelper.isDeviceLocationEnabled(context) &&
+            MockLocationEngine.isMockAppSelected(context)
+
+        if (!canStart) {
+            context.startActivity(
+                Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            )
+            return
+        }
+
+        val started = runCatching {
+            MockForegroundService.start(context, targetId)
+        }.isSuccess
+
+        if (!started) {
+            // Android 14/15 may block starting location FGS directly from background widget
+            context.startActivity(
+                Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(MainActivity.EXTRA_AUTO_START_ON_OPEN, true)
+                }
+            )
+        }
+    }
+
     companion object {
         const val ACTION_WIDGET_TOGGLE = "com.notremock.app.ACTION_WIDGET_TOGGLE"
+        const val ACTION_WIDGET_SELECT_CITY = "com.notremock.app.ACTION_WIDGET_SELECT_CITY"
+        const val EXTRA_CITY_ID = "extra_widget_city_id"
 
         fun refreshAll(context: Context) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -93,10 +139,12 @@ class NotreMockWidgetProvider : AppWidgetProvider() {
             val locales = lctx.resources.configuration.locales
             val isPersian = !locales.isEmpty && locales[0]?.language == "fa"
             val runtime = MockState.state.value
-            val city = runtime.activeCity ?: run {
-                val settings = PreferencesRepository(context).getCurrentSettings()
-                CityDatabaseHelper(context).getCityById(settings.selectedCityId)
-            }
+            val repo = PreferencesRepository(context)
+            val db = CityDatabaseHelper(context)
+            val settings = repo.getCurrentSettings()
+
+            val activeCity = runtime.activeCity ?: db.getCityById(settings.selectedCityId)
+            val quickCities = db.getCitiesByIds(settings.favoriteCityIds.take(4))
 
             val statusText = when {
                 runtime.isRunning && runtime.isPaused -> lctx.getString(R.string.status_paused, runtime.pausedByPackage ?: "")
@@ -104,8 +152,8 @@ class NotreMockWidgetProvider : AppWidgetProvider() {
                 else -> lctx.getString(R.string.status_inactive)
             }
 
-            val cityText = if (city != null) {
-                "${city.displayName(isPersian)} • ${city.formattedUtcOffset()}"
+            val cityText = if (activeCity != null) {
+                "${activeCity.displayName(isPersian)} • ${activeCity.formattedUtcOffset()}"
             } else {
                 lctx.getString(R.string.no_city_selected)
             }
@@ -142,8 +190,44 @@ class NotreMockWidgetProvider : AppWidgetProvider() {
                         else -> Color.parseColor("#94A3B8")
                     }
                 )
-                setOnClickPendingIntent(R.id.widget_root, openAppIntent)
+                setOnClickPendingIntent(R.id.widget_header, openAppIntent)
                 setOnClickPendingIntent(R.id.widget_toggle_btn, toggleIntent)
+
+                val buttonIds = listOf(
+                    R.id.widget_city_btn_1,
+                    R.id.widget_city_btn_2,
+                    R.id.widget_city_btn_3,
+                    R.id.widget_city_btn_4
+                )
+
+                setViewVisibility(R.id.widget_row_cities_1, if (quickCities.isNotEmpty()) View.VISIBLE else View.GONE)
+                setViewVisibility(R.id.widget_row_cities_2, if (quickCities.size > 2) View.VISIBLE else View.GONE)
+
+                buttonIds.forEachIndexed { index, viewId ->
+                    val slotCity = quickCities.getOrNull(index)
+                    if (slotCity == null) {
+                        setViewVisibility(viewId, View.GONE)
+                    } else {
+                        setViewVisibility(viewId, View.VISIBLE)
+                        setTextViewText(viewId, slotCity.displayName(isPersian))
+                        val isCurrent = activeCity?.id == slotCity.id
+                        setInt(
+                            viewId,
+                            "setBackgroundResource",
+                            if (isCurrent) R.drawable.widget_chip_active else R.drawable.widget_chip_idle
+                        )
+                        val cityIntent = PendingIntent.getBroadcast(
+                            context,
+                            510 + index,
+                            Intent(context, NotreMockWidgetProvider::class.java).apply {
+                                action = ACTION_WIDGET_SELECT_CITY
+                                putExtra(EXTRA_CITY_ID, slotCity.id)
+                            },
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        setOnClickPendingIntent(viewId, cityIntent)
+                    }
+                }
             }
         }
     }

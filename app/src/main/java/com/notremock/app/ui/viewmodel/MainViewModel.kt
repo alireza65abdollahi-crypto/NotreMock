@@ -209,7 +209,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(cityId: Long) {
-        viewModelScope.launch { prefsRepo.toggleFavorite(cityId) }
+        viewModelScope.launch {
+            prefsRepo.toggleFavorite(cityId)
+            NotreMockWidgetProvider.refreshAll(ctx)
+        }
     }
 
     fun setLanguage(language: AppLanguage) {

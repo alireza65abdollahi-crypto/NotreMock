@@ -48,7 +48,7 @@
 
     <!-- City Search & Favorites -->
     <string name="search_cities_hint">Search capital, province, or country…</string>
-    <string name="favorites_recent">Favorites &amp; Recent</string>
+    <string name="favorites_recent">Favorites &amp; Recent (Top 4 in Widget)</string>
     <string name="all_cities_count">World Capitals &amp; Provinces (%d)</string>
     <string name="capital_badge">Capital</string>
     <string name="no_cities_found">No matching city found</string>

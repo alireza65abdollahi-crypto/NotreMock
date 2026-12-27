@@ -21,6 +21,7 @@ import com.notremock.app.core.location.MockLocationEngine
 import com.notremock.app.core.location.MockState
 import com.notremock.app.core.privacy.ForegroundAppDetector
 import com.notremock.app.core.privacy.OemGuideHelper
+import com.notremock.app.core.privacy.TimeZoneController
 import com.notremock.app.data.db.CityDatabaseHelper
 import com.notremock.app.data.model.City
 import com.notremock.app.data.prefs.PanicAction
@@ -106,12 +107,17 @@ class MockForegroundService : Service() {
         }
 
         val settings = prefsRepo.getCurrentSettings()
+        prefsRepo.saveOriginalTimeZoneIfBlank(java.util.TimeZone.getDefault().id)
         val cityId = if (requestedCityId > 0) requestedCityId else settings.selectedCityId
         val city = cityDb.getCityById(cityId) ?: cityDb.searchCities("", 1).firstOrNull()
         if (city == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
+        }
+
+        if (settings.syncTimeZone) {
+            TimeZoneController.applyTimeZone(city.timeZoneId, settings.timeZoneMode)
         }
 
         val (randLat, randLng) = MockLocationEngine.randomizeInCity(city.lat, city.lng, settings.cityRadiusKm)
@@ -197,6 +203,12 @@ class MockForegroundService : Service() {
         bypassMonitorJob?.cancel()
         injectionJob?.cancel()
         engine.stopProviders()
+        engine.requestRealLocationRefresh()
+        val settings = prefsRepo.getCurrentSettings()
+        if (settings.originalTimeZoneId.isNotBlank()) {
+            TimeZoneController.restoreOriginalTimeZone(settings.originalTimeZoneId, settings.timeZoneMode)
+            prefsRepo.clearOriginalTimeZone()
+        }
         prefsRepo.setMockingActiveState(false)
         MockState.reset()
         refreshTile()

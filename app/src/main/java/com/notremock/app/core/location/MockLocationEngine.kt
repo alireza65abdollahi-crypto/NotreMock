@@ -16,6 +16,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -93,6 +94,30 @@ class MockLocationEngine(private val context: Context) {
             runCatching { locationManager.removeTestProvider(provider) }
         }
         runCatching { fusedClient?.setMockMode(false) }
+    }
+
+    /**
+     * Nudges Android's Fused/Network location cache to fetch a real indoor/Wi-Fi location
+     * right after stopping mock providers so OS-level Location TimeZone updates faster.
+     */
+    @SuppressLint("MissingPermission")
+    fun requestRealLocationRefresh() {
+        if (!hasLocationPermission(context)) return
+        initFusedIfAvailable()
+        runCatching {
+            fusedClient?.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    locationManager.getCurrentLocation(
+                        LocationManager.NETWORK_PROVIDER,
+                        null,
+                        context.mainExecutor
+                    ) { }
+                }
+            }
+        }
     }
 
     private fun initFusedIfAvailable() {

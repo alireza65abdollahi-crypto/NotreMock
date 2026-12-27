@@ -54,6 +54,7 @@ data class AppSettings(
     val fallbackCityId: Long = 2950159L,
     val biometricLock: Boolean = false,
     val syncTimeZone: Boolean = false,
+    val originalTimeZoneId: String = "",
     val timeZoneMode: TimeZoneMode = TimeZoneMode.MANUAL,
     val allowIpCheck: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
@@ -97,6 +98,7 @@ class PreferencesRepository(private val context: Context) {
         val FALLBACK_CITY_ID = longPreferencesKey("fallback_city_id")
         val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock")
         val SYNC_TIMEZONE = booleanPreferencesKey("sync_timezone")
+        val ORIGINAL_TIMEZONE_ID = stringPreferencesKey("original_timezone_id")
         val TIMEZONE_MODE = stringPreferencesKey("timezone_mode")
         val ALLOW_IP_CHECK = booleanPreferencesKey("allow_ip_check")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
@@ -130,6 +132,7 @@ class PreferencesRepository(private val context: Context) {
             fallbackCityId = prefs[Keys.FALLBACK_CITY_ID] ?: 2950159L,
             biometricLock = prefs[Keys.BIOMETRIC_LOCK] ?: false,
             syncTimeZone = prefs[Keys.SYNC_TIMEZONE] ?: false,
+            originalTimeZoneId = prefs[Keys.ORIGINAL_TIMEZONE_ID] ?: "",
             timeZoneMode = runCatching { TimeZoneMode.valueOf(prefs[Keys.TIMEZONE_MODE] ?: "MANUAL") }
                 .getOrDefault(TimeZoneMode.MANUAL),
             allowIpCheck = prefs[Keys.ALLOW_IP_CHECK] ?: false,
@@ -221,6 +224,19 @@ class PreferencesRepository(private val context: Context) {
     suspend fun updateSyncTimeZone(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SYNC_TIMEZONE] = enabled }
         syncXposedBridge()
+    }
+
+    suspend fun saveOriginalTimeZoneIfBlank(timeZoneId: String) {
+        if (timeZoneId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.ORIGINAL_TIMEZONE_ID].isNullOrBlank()) {
+                prefs[Keys.ORIGINAL_TIMEZONE_ID] = timeZoneId
+            }
+        }
+    }
+
+    suspend fun clearOriginalTimeZone() {
+        context.dataStore.edit { it.remove(Keys.ORIGINAL_TIMEZONE_ID) }
     }
 
     suspend fun updateTimeZoneMode(mode: TimeZoneMode) {
